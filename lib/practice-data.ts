@@ -8,6 +8,9 @@ export type PracticePiece = {
 export type PracticeArrangement = {
   id: string;
   pieceSlug: string;
+  title: { en: string; fa: string };
+  difficulty?: string;
+  source: { en: string; fa: string };
   bpm: number;
   timeSignature: { numerator: number; denominator: number };
   measures: number;
@@ -26,6 +29,12 @@ export const practicePiece: PracticePiece = {
 export const practiceArrangement: PracticeArrangement = {
   id: "piano-two-hands-c-major-v1",
   pieceSlug: practicePiece.slug,
+  title: { en: "Two-Hand Piano · C Major", fa: "تنظیم پیانوی دو دست · دو ماژور" },
+  difficulty: "آسان",
+  source: {
+    en: "Original NUANCE authored study · Web Audio triangle synthesis",
+    fa: "تمرین تألیفی NUANCE · سنتز صوتی وب (شکل موج مثلثی)",
+  },
   bpm: 84,
   timeSignature: { numerator: 4, denominator: 4 },
   measures: 4,
@@ -59,11 +68,16 @@ export const practiceArrangement: PracticeArrangement = {
   ],
 };
 
+export const practicePieces: Readonly<Record<string, PracticePiece>> = {
+  [practicePiece.slug]: practicePiece,
+};
+
 export const practiceArrangementsByPiece: Readonly<Record<string, readonly PracticeArrangement[]>> = {
   [practicePiece.slug]: [practiceArrangement],
 };
+
 export function arrangementsForPiece(pieceSlug: string): readonly PracticeArrangement[] {
-  return practiceArrangementsByPiece[pieceSlug] ?? [];
+  return (practiceArrangementsByPiece[pieceSlug] ?? []).filter((arr) => validateArrangement(arr).length === 0);
 }
 
 /** Joined view used by the single-setting practice page. */
@@ -89,5 +103,61 @@ export function validateEvents(events: readonly NoteEvent[], endBeat: number): s
   return errors;
 }
 
-export const validationErrors = validateEvents(practiceArrangement.events, totalBeats);
+export function validateArrangement(arrangement: PracticeArrangement): string[] {
+  const errors: string[] = [];
+  if (!arrangement.id.trim()) errors.push("missing-arrangement-id");
+  if (!arrangement.pieceSlug.trim()) errors.push("missing-piece-slug");
+  if (!arrangement.title.en.trim() || !arrangement.title.fa.trim()) errors.push("missing-arrangement-title");
+  if (!arrangement.source.en.trim() || !arrangement.source.fa.trim()) errors.push("missing-arrangement-source");
+  if (!Number.isFinite(arrangement.bpm) || arrangement.bpm <= 0) errors.push("invalid-bpm");
+  if (!Number.isInteger(arrangement.measures) || arrangement.measures <= 0) errors.push("invalid-measures");
+  if (!Number.isInteger(arrangement.timeSignature.numerator) || arrangement.timeSignature.numerator <= 0 || !Number.isInteger(arrangement.timeSignature.denominator) || arrangement.timeSignature.denominator <= 0) {
+    errors.push("invalid-time-signature");
+  }
+  const endBeat = arrangement.timeSignature.numerator * arrangement.measures;
+  return [...errors, ...validateEvents(arrangement.events, endBeat)];
+}
+
+export type PracticeResolution =
+  | {
+      ok: true;
+      piece: PracticePiece;
+      arrangement: PracticeArrangement;
+      arrangements: readonly PracticeArrangement[];
+    }
+  | {
+      ok: false;
+      reason: "piece-not-found" | "no-arrangements" | "invalid-arrangement";
+      piece: PracticePiece | null;
+      arrangements: readonly PracticeArrangement[];
+      requestedArrangementId?: string;
+    };
+
+export function resolvePracticeSelection(pieceSlug: string, arrangementId?: string | null): PracticeResolution {
+  const piece = practicePieces[pieceSlug] ?? null;
+  if (!piece) {
+    return { ok: false, reason: "piece-not-found", piece: null, arrangements: [] };
+  }
+  const arrangements = arrangementsForPiece(pieceSlug);
+  if (arrangements.length === 0) {
+    return { ok: false, reason: "no-arrangements", piece, arrangements: [] };
+  }
+  const requested = typeof arrangementId === "string" ? arrangementId.trim() : "";
+  if (requested) {
+    const matched = arrangements.find((item) => item.id === requested);
+    if (!matched) {
+      return {
+        ok: false,
+        reason: "invalid-arrangement",
+        piece,
+        arrangements,
+        requestedArrangementId: requested,
+      };
+    }
+    return { ok: true, piece, arrangement: matched, arrangements };
+  }
+  return { ok: true, piece, arrangement: arrangements[0], arrangements };
+}
+
+export const validationErrors = validateArrangement(practiceArrangement);
 if (validationErrors.length) throw new Error(`Invalid practice arrangement: ${validationErrors.join(", ")}`);

@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   description: "Practice an original four-measure NUANCE piano study with synchronized score, waterfall, keyboard, and synthesized playback.",
 };
 
-export default function PracticePage() {
-  return <PracticeRoom />;
+export default async function PracticePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ arrangement?: string }>;
+}) {
+  const { arrangement = "" } = await searchParams;
+  return <PracticeRoom pieceSlug="nuance-sample" requestedArrangementId={arrangement} />;
 }

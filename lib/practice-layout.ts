@@ -57,3 +57,77 @@ export function keyboardNoteHands(events: readonly NoteEvent[], position: number
   }
   return active;
 }
+
+const SEMITONE_TO_LETTER = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6] as const;
+
+/** Diatonic step index where C4 (MIDI 60) = 28, E4 = 30, F5 = 38, G2 = 18, A3 = 26. */
+export function diatonicStep(midi: number): number {
+  const octave = Math.floor(midi / 12) - 1;
+  const semitone = ((midi % 12) + 12) % 12;
+  return octave * 7 + SEMITONE_TO_LETTER[semitone];
+}
+
+export const TREBLE_TOP_Y = 94;
+export const BASS_TOP_Y = 246;
+export const STAFF_HALF_SPACE = 5;
+
+/** Vertical SVG coordinate for a diatonic step; E4 (30) is bottom treble line, G2 (18) is bottom bass line. */
+export function staffYForDiatonic(step: number, clef: "treble" | "bass"): number {
+  const bottomStep = clef === "treble" ? 30 : 18;
+  const bottomY = (clef === "treble" ? TREBLE_TOP_Y : BASS_TOP_Y) + 40;
+  return bottomY - (step - bottomStep) * STAFF_HALF_SPACE;
+}
+
+export function staffYForPitch(midi: number, clef: "treble" | "bass"): number {
+  return staffYForDiatonic(diatonicStep(midi), clef);
+}
+
+/** Diatonic steps requiring ledger lines above or below the staff (lines only, never spaces). */
+export function ledgerLineSteps(midi: number, clef: "treble" | "bass"): number[] {
+  const step = diatonicStep(midi);
+  const bottomLine = clef === "treble" ? 30 : 18;
+  const topLine = clef === "treble" ? 38 : 26;
+  const steps: number[] = [];
+  if (step <= bottomLine - 2) {
+    for (let s = bottomLine - 2; s >= step; s -= 2) steps.push(s);
+  } else if (step >= topLine + 2) {
+    for (let s = topLine + 2; s <= step; s += 2) steps.push(s);
+  }
+  return steps;
+}
+
+export function waterfallNoteLabel(event: Pick<NoteEvent, "hand" | "fingering">): {
+  handTag: "R" | "L";
+  fingerText: string | null;
+  compact: string;
+} {
+  const handTag = event.hand === "right" ? "R" : "L";
+  const fingerText = event.fingering !== undefined ? String(event.fingering) : null;
+  return {
+    handTag,
+    fingerText,
+    compact: fingerText ? `${handTag}${fingerText}` : handTag,
+  };
+}
+
+export function loopOverlayGeometry(
+  loop: { a: number; b: number } | null,
+  position: number
+): {
+  staffLeft: number;
+  staffRight: number;
+  staffWidth: number;
+  waterfallTop: string;
+  waterfallHeight: string;
+} | null {
+  if (!loop) return null;
+  const staffLeft = scoreXAtBeat(loop.a);
+  const staffRight = scoreXAtBeat(loop.b);
+  return {
+    staffLeft,
+    staffRight,
+    staffWidth: Math.max(2, staffRight - staffLeft),
+    waterfallTop: `calc(${WATERFALL_PLAYHEAD_Y}% - ${(loop.b - position) * WATERFALL_PIXELS_PER_BEAT}px)`,
+    waterfallHeight: `${(loop.b - loop.a) * WATERFALL_PIXELS_PER_BEAT}px`,
+  };
+}

@@ -9,6 +9,7 @@ import { accessLabel, categoryLabel, levelLabel, roleLabel, t } from "@/lib/i18n
 import { ScoreCard } from "@/components/score-card";
 import { useFavorites, useLocale } from "@/components/site-shell";
 import { difficultyLevels } from "@/lib/catalog-filters";
+import { arrangementsForPiece } from "@/lib/practice-data";
 
 const notes = [523.25, 587.33, 659.25, 698.46, 783.99, 698.46, 659.25, 587.33, 523.25];
 
@@ -16,6 +17,9 @@ export function ScoreDetail({ score }: { score: Score }) {
   const { locale } = useLocale();
   const { liked, toggleLike } = useFavorites();
   const isLiked = liked.includes(score.slug);
+  const arrangements = useMemo(() => arrangementsForPiece(score.slug), [score.slug]);
+  const [selectedArrangementId, setSelectedArrangementId] = useState(() => arrangements[0]?.id ?? "");
+  const activeArrangement = arrangements.find((item) => item.id === selectedArrangementId) ?? arrangements[0] ?? null;
   const isOriginalStudy = score.slug === "nuance-sample";
   const displayTitle = isOriginalStudy && locale === "en" ? "NUANCE Sample Study No. 1" : score.title;
   const choices = useMemo(() => difficultyLevels(score.level).map((level) => levelLabel(level, locale)), [locale, score.level]);
@@ -116,15 +120,71 @@ export function ScoreDetail({ score }: { score: Score }) {
           <Heart size={15} fill={isLiked ? "currentColor" : "none"} aria-hidden="true" />
           {t(locale, isLiked ? "removeSavedScore" : "saveScore")}
         </button>
-        {isOriginalStudy ? <Link href="/practice/nuance-sample" className="primary-button original-practice-link">{locale === "en" ? "Open interactive practice" : "ورود به تمرین تعاملی"}<ArrowUpRight size={15} /></Link> : <div className="detail-controls">
-          <button type="button" className="primary-button" onClick={togglePreview}>{playing ? <Pause size={15} /> : <Play size={15} />}{playing ? t(locale, "stopPreview") : t(locale, "playPreview")}</button>
-          <button type="button" className="outline-button" onClick={restartPreview}><Repeat2 size={15} />{t(locale, "restartPreview")}</button>
-        </div>}
-        {!isOriginalStudy && <><label className="tempo-control" htmlFor="tempo"><span>{t(locale, "tempo")}</span><output>{tempo} BPM</output></label>
+        {activeArrangement ? (
+          <Link
+            href={
+              activeArrangement.id === arrangements[0]?.id
+                ? `/practice/${score.slug}`
+                : `/practice/${score.slug}?arrangement=${encodeURIComponent(activeArrangement.id)}`
+            }
+            className="primary-button original-practice-link"
+          >
+            {locale === "en" ? "Open interactive practice" : "ورود به تمرین تعاملی"}
+            <ArrowUpRight size={15} />
+          </Link>
+        ) : (
+          <div className="detail-controls">
+            <button type="button" className="primary-button" onClick={togglePreview}>{playing ? <Pause size={15} /> : <Play size={15} />}{playing ? t(locale, "stopPreview") : t(locale, "playPreview")}</button>
+            <button type="button" className="outline-button" onClick={restartPreview}><Repeat2 size={15} />{t(locale, "restartPreview")}</button>
+          </div>
+        )}
+        {!activeArrangement && <><label className="tempo-control" htmlFor="tempo"><span>{t(locale, "tempo")}</span><output>{tempo} BPM</output></label>
         <input className="tempo-slider" id="tempo" type="range" min="40" max="180" value={tempo} onChange={(event) => setTempo(Number(event.target.value))} />
         <p className="disclosure-note">{t(locale, "previewModesUnavailable")}</p></>}
         {notice && <p className="notice" role="status">{notice}</p>}
-        <div className="difficulty-picker"><h3>{t(locale, "difficulty")}</h3>{choices.length ? <div className="difficulty-chips">{choices.map((item) => <span className="selected" key={item}>{item}</span>)}</div> : <p>{levelLabel(score.level, locale)}</p>}<small>{isOriginalStudy ? (locale === "en" ? "One original four-measure practice setting." : "یک تنظیم تمرینی تألیفی چهارمیزانی.") : t(locale, "arrangementUnavailable")}</small></div>
+        {activeArrangement ? (
+          <div className="difficulty-picker arrangement-summary">
+            <h3>{locale === "en" ? "Available arrangement" : "تنظیم موجود"}</h3>
+            {arrangements.length > 1 ? (
+              <div className="arrangement-options" role="radiogroup" aria-label={locale === "en" ? "Select arrangement" : "انتخاب تنظیم"}>
+                {arrangements.map((arr) => {
+                  const selected = arr.id === activeArrangement.id;
+                  return (
+                    <button
+                      key={arr.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`arrangement-option ${selected ? "selected" : ""}`}
+                      onClick={() => setSelectedArrangementId(arr.id)}
+                    >
+                      <strong>{arr.title[locale]}</strong>
+                      <span>
+                        {arr.difficulty ? levelLabel(arr.difficulty, locale) : levelLabel(score.level, locale)}
+                        {" · "}
+                        {arr.timeSignature.numerator}/{arr.timeSignature.denominator}
+                        {" · "}
+                        {arr.bpm} BPM
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="arrangement-card">
+                <strong className="arrangement-title">{activeArrangement.title[locale]}</strong>
+                <div className="difficulty-chips">
+                  {activeArrangement.difficulty && <span className="selected">{levelLabel(activeArrangement.difficulty, locale)}</span>}
+                  <span>{activeArrangement.measures} {locale === "en" ? "measures" : "میزان"} · {activeArrangement.timeSignature.numerator}/{activeArrangement.timeSignature.denominator} · {activeArrangement.bpm} BPM</span>
+                </div>
+                <small>{activeArrangement.source[locale]}</small>
+                <small>{locale === "en" ? "1 verified practice arrangement is currently available for this piece." : "در حال حاضر ۱ تنظیم تاییدشده برای تمرین این قطعه موجود است."}</small>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="difficulty-picker"><h3>{t(locale, "difficulty")}</h3>{choices.length ? <div className="difficulty-chips">{choices.map((item) => <span className="selected" key={item}>{item}</span>)}</div> : <p>{levelLabel(score.level, locale)}</p>}<small>{t(locale, "arrangementUnavailable")}</small></div>
+        )}
         <p className="pdf-access" role="note"><Download size={15} />{t(locale, "pdfUnavailable")}<ArrowLeft size={14} /></p>
         <p className="disclosure-note full-score-note">{t(locale, "fullScoreDisclosure")}</p>
       </aside>

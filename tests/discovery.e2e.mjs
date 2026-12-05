@@ -136,15 +136,49 @@ try {
   });
   await page.goto(`${baseURL}/sheet/nuance-sample`);
   await page.waitForFunction(() => document.documentElement.lang === "en");
+  assert.equal(await page.locator(".arrangement-summary").count(), 1, "score detail shows verified arrangement metadata");
+  assert.match(await page.locator(".arrangement-summary").innerText(), /Two-Hand Piano/i);
+  assert.equal(await page.locator(".arrangement-option").count(), 0, "does not fabricate extra arrangements");
   assert.equal(await page.locator('a[href="/practice/nuance-sample"]').count(), 1, "the authored sample should lead to its interactive practice route");
   await page.locator('a[href="/practice/nuance-sample"]').click();
   await page.waitForURL("**/practice/nuance-sample");
   assert.equal(await page.locator("main.practice-page").getAttribute("dir"), "ltr", "music order remains LTR even inside the Persian-capable shell");
   assert.equal(await page.locator(".practice-staff .bar-line").count(), 10, "the four-measure score has five bar boundaries on each staff, not a fifth measure");
+  assert.ok(await page.locator('.score-note[data-event-id="r1"] .ledger-line').count() >= 1, "Middle C has a ledger line");
+  const fingerLayout = await page.evaluate(() => {
+    const labels = Array.from(document.querySelectorAll(".fingering-label")).map((el) => ({
+      text: el.textContent,
+      x: Number(el.getAttribute("x")),
+      y: Number(el.getAttribute("y")),
+    }));
+    const r1Fingers = labels.filter((l) => Math.abs(l.x - 84) < 1 && l.y < 100);
+    return {
+      count: labels.length,
+      r1Gap: r1Fingers.length === 2 ? Math.abs(r1Fingers[0].y - r1Fingers[1].y) : 0,
+      allOutsideStaff: labels.every((l) => l.y < 94 || l.y > 286),
+    };
+  });
+  assert.equal(fingerLayout.count, 24, "every pitched note renders its authored fingering");
+  assert.ok(fingerLayout.r1Gap >= 10, "simultaneous chord fingerings stack without colliding");
+  assert.equal(fingerLayout.allOutsideStaff, true, "fingerings sit outside staff lines for readability");
   const openingAlignment = await page.evaluate(() => ({ noteX: document.querySelector('.score-note[data-event-id="r1"] ellipse')?.getAttribute("cx"), cursorX: document.querySelector(".score-cursor")?.getAttribute("x1") }));
   assert.equal(openingAlignment.cursorX, openingAlignment.noteX, "the drawn staff cursor and event onset share the same mapped x coordinate");
   await page.getByRole("button", { name: "Waterfall", exact: true }).click();
   assert.equal(await page.locator(".waterfall-note").count(), 24, "the waterfall renders each pitched arrangement event from the score event list");
+  const wfLabelAudit = await page.evaluate(() => {
+    const notes = Array.from(document.querySelectorAll(".waterfall-note"));
+    return {
+      hasUndefined: notes.some((n) => (n.getAttribute("title") ?? "").includes("undefined") || (n.textContent ?? "").includes("undefined")),
+      allShowHand: notes.every((n) => {
+        const hand = n.querySelector(".wf-hand")?.textContent;
+        return hand === "R" || hand === "L";
+      }),
+      allShowFinger: notes.every((n) => /^[1-5]$/.test(n.querySelector(".wf-finger")?.textContent ?? "")),
+    };
+  });
+  assert.equal(wfLabelAudit.hasUndefined, false, "waterfall never exposes undefined");
+  assert.equal(wfLabelAudit.allShowHand, true, "waterfall notes display visible R/L hand labels");
+  assert.equal(wfLabelAudit.allShowFinger, true, "waterfall notes display available finger numbers");
   const firstNote = await page.locator(".waterfall-note").first().evaluate((node) => ({ left: node.style.left, top: node.style.top, height: node.style.height }));
   assert.match(firstNote.left, /%$/);
   assert.match(firstNote.top, /calc\(/);
@@ -195,24 +229,42 @@ try {
   for (let i = 0; i < 30; i += 1) await seek.press("ArrowRight");
   await loopButtons.nth(1).click();
   assert.equal(await loopButtons.nth(0).getAttribute("aria-pressed"), "true", "A-B controls become active after marking a valid loop");
+  assert.equal(await page.locator(".staff-loop-range").count(), 1, "staff renders visible A-B loop boundaries");
+  await page.getByRole("button", { name: "Waterfall", exact: true }).click();
+  assert.equal(await page.locator(".loop-shade").isVisible(), true, "waterfall renders visible A-B loop boundaries");
+  await page.getByRole("button", { name: "Standard score", exact: true }).click();
   await loopButtons.nth(2).click();
   assert.equal(await loopButtons.nth(0).getAttribute("aria-pressed"), "false", "the loop can be cleared");
+  assert.equal(await page.locator(".staff-loop-range").count(), 0, "clearing A-B removes loop overlay");
   await seek.focus(); await seek.press("End");
   assert.equal(Number(await seek.inputValue()), 16, "seek can reach the piece endpoint");
   await page.getByRole("button", { name: "Start or resume" }).click();
   await page.waitForFunction(() => Number(document.querySelector("#position-slider")?.value) < 0.1 && document.querySelector(".practice-controls .primary-button")?.getAttribute("aria-label") === "Pause", { timeout: 3_000 });
   await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await setRangeValue(page, "#position-slider", 15.7);
+  await page.getByRole("button", { name: "Start or resume" }).click();
+  await page.waitForFunction(() => Number(document.querySelector("#position-slider")?.value) >= 15.99 && document.querySelector(".practice-controls .primary-button")?.getAttribute("aria-label") === "Start or resume", { timeout: 5_000 });
+  const rapidBtn = page.locator(".practice-controls .primary-button");
+  await rapidBtn.click();
+  await rapidBtn.click();
+  await rapidBtn.click();
+  await rapidBtn.click();
+  assert.equal(await rapidBtn.getAttribute("aria-label"), "Start or resume", "rapid toggles do not leave stuck playback");
   await page.getByRole("button", { name: "Start or resume" }).click();
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await page.getByRole("button", { name: "Start or resume" }).waitFor();
-  console.log("Practice E2E passed: authored route/link, LTR music order, four measures, shared events, time-vertical duration, audio start/pause, seek, tempo, hand mute and A-B controls.");
+  console.log("Practice E2E passed: authored route/link, LTR music order, four measures, shared events, time-vertical duration, audio start/pause, seek, tempo, hand mute, natural completion, rapid toggle safety and A-B controls.");
 
   const audioPage = await context.newPage();
   await audioPage.goto(`${baseURL}/practice/havas`);
   assert.equal(await audioPage.locator(".practice-controls").count(), 0, "a score without a valid authored arrangement has no fabricated practice controls");
+  await audioPage.goto(`${baseURL}/practice/nuance-sample?arrangement=invalid-setting`);
+  assert.equal(await audioPage.locator(".practice-controls").count(), 0, "an invalid arrangement parameter is rejected honestly");
+  assert.equal(await audioPage.locator(".practice-unavailable").count(), 1);
+  assert.equal(await audioPage.locator('a[href="/practice/nuance-sample"]').count(), 1, "invalid arrangement page links back to the verified arrangement");
   await audioPage.goto(`${baseURL}/practice/nuance-sample`);
   await setRangeValue(audioPage, "#position-slider", 0.5);
   let baseNodeCount = await audioPage.evaluate(() => window.__nuanceAudioProbe.nodes.length);
@@ -347,7 +399,51 @@ try {
   assert.ok(failedStart.length >= 1 && failedStart.every((node) => node.stops.length >= 2), "a failed partial start tears down already-created oscillators after the scheduling error");
   assert.equal(await errorPage.getByRole("button", { name: "Start or resume" }).count(), 1, "the failed start returns the UI to a retryable paused state");
   await errorPage.close();
-  console.log("Audio E2E passed: actual OscillatorNode starts/stops for beat-0.5 seek/resume, 100/50/150% retiming, independent hand muting, fractional A–B continuation, startup failure and route cleanup. These are browser audio-clock schedules, not measured audible output.");
+  const syncPage = await context.newPage();
+  await syncPage.goto(`${baseURL}/practice/nuance-sample`);
+  await setRangeValue(syncPage, "#position-slider", 0);
+  const syncBase = await syncPage.evaluate(() => window.__nuanceAudioProbe.nodes.length);
+  await syncPage.getByRole("button", { name: "Start or resume" }).click();
+  await syncPage.waitForFunction((base) => window.__nuanceAudioProbe.nodes.slice(base).some((n) => n.starts.length && Math.abs(n.pitch - 329.627557) < 0.5), syncBase);
+  const syncMeasurement = await syncPage.evaluate(() => {
+    const ctx = window.__nuanceAudioProbe.contexts.at(-1);
+    const visualBeat = Number(document.querySelector(".score-cursor")?.getAttribute("data-beat") ?? document.querySelector("#position-slider")?.value ?? 0);
+    const e4Node = window.__nuanceAudioProbe.nodes.findLast((n) => Math.abs(n.pitch - 329.627557) < 0.5 && n.starts.length);
+    const e4Beat = 1; // r2 (E4) is scheduled at beat 1.0 at 84 BPM
+    const e4ScheduledTime = e4Node.starts[0].when;
+    const expectedAudioBeatAtNow = e4Beat + (ctx.currentTime - e4ScheduledTime) * 84 / 60;
+    const deltaMs = Math.abs(visualBeat - expectedAudioBeatAtNow) * (60 / 84) * 1000;
+    return { visualBeat, expectedAudioBeatAtNow, deltaMs };
+  });
+  assert.ok(syncMeasurement.deltaMs <= 100, `visual cursor and scheduled audio clock delta must be <= 100ms (measured ${syncMeasurement.deltaMs.toFixed(1)}ms)`);
+  await syncPage.close();
+
+  const rtlMobilePage = await context.newPage();
+  await rtlMobilePage.setViewportSize({ width: 375, height: 812 });
+  await rtlMobilePage.goto(`${baseURL}/practice/nuance-sample`);
+  await rtlMobilePage.getByRole("button", { name: "Switch language to Persian" }).click();
+  await rtlMobilePage.waitForFunction(() => document.documentElement.lang === "fa");
+  const rtlMobileState = await rtlMobilePage.evaluate(() => {
+    const keys = Array.from(document.querySelectorAll(".piano-keyboard .white-key"));
+    return {
+      width: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      pageDir: document.querySelector("main.practice-page")?.getAttribute("dir"),
+      keyboardDir: document.querySelector(".piano-keyboard")?.getAttribute("dir"),
+      firstKey: keys[0]?.getAttribute("title"),
+      lastKey: keys.at(-1)?.getAttribute("title"),
+      stageTrackWidth: document.querySelector(".practice-stage-track")?.getBoundingClientRect().width ?? 0,
+    };
+  });
+  assert.equal(rtlMobileState.pageDir, "rtl", "Persian interface keeps RTL page direction");
+  assert.equal(rtlMobileState.keyboardDir, "ltr", "keyboard preserves LTR pitch order in Persian mode");
+  assert.equal(rtlMobileState.firstKey, "A2", "lowest key stays on the left in Persian RTL");
+  assert.equal(rtlMobileState.lastKey, "C6", "highest key stays on the right in Persian RTL");
+  assert.ok(rtlMobileState.scrollWidth <= rtlMobileState.width + 1, `Persian mobile practice page must not overflow page-wide: ${JSON.stringify(rtlMobileState)}`);
+  assert.ok(rtlMobileState.stageTrackWidth >= 600, "keyboard uses a contained scrollable track on narrow screens");
+  await rtlMobilePage.close();
+
+  console.log(`Audio E2E passed (visual/audio-clock delta: ${syncMeasurement.deltaMs.toFixed(1)}ms): actual OscillatorNode starts/stops for beat-0.5 seek/resume, 100/50/150% retiming, independent hand muting, fractional A–B continuation, startup failure and route cleanup. These are browser audio-clock schedules, not measured audible output.`);
   await context.close();
 
   const deniedContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });

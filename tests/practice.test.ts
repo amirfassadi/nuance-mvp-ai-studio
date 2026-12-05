@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { arrangementsForPiece, practiceArrangement, practicePiece, practiceStudy, totalBeats, validateEvents, type NoteEvent } from "../lib/practice-data.ts";
+import { arrangementsForPiece, practiceArrangement, practicePiece, practiceStudy, resolvePracticeSelection, totalBeats, validateArrangement, validateEvents, type NoteEvent } from "../lib/practice-data.ts";
 import { audioTimeAtBeat, beatAtAudioTime, clampBeat, effectiveBpm, eventHandEnabled, eventSliceAtBeat, formatBeat, nextPosition, normalizeLoop, positionAfterTempoChange, startPosition } from "../lib/practice-transport.ts";
-import { keyboardNoteHands, pitchXPercent, scoreXAtBeat, waterfallNoteGeometry } from "../lib/practice-layout.ts";
+import { BASS_TOP_Y, TREBLE_TOP_Y, keyboardNoteHands, ledgerLineSteps, loopOverlayGeometry, pitchXPercent, scoreXAtBeat, staffYForPitch, waterfallNoteGeometry, waterfallNoteLabel } from "../lib/practice-layout.ts";
 
 test("authored exercise is valid and includes both hands, explicit rest, durations and authored fingerings", () => {
   assert.deepEqual(validateEvents(practiceStudy.events, totalBeats), []);
@@ -19,6 +19,26 @@ test("piece identity and piano setting are separate; unsupported scores have no 
   assert.deepEqual(arrangementsForPiece("havas"), []);
   assert.deepEqual(practiceArrangement.timeSignature, { numerator: 4, denominator: 4 });
   assert.equal(practiceArrangement.audio.source, "web-audio-synthesis");
+});
+
+test("resolvePracticeSelection resolves valid metadata and honestly rejects invalid or missing arrangements", () => {
+  const defaultRes = resolvePracticeSelection("nuance-sample");
+  assert.equal(defaultRes.ok, true);
+  if (defaultRes.ok) {
+    assert.equal(defaultRes.arrangement.id, practiceArrangement.id);
+    assert.ok(defaultRes.arrangement.title.en.length > 0);
+    assert.ok(defaultRes.arrangement.source.en.length > 0);
+    assert.equal(defaultRes.arrangement.difficulty, "آسان");
+  }
+  const explicitRes = resolvePracticeSelection("nuance-sample", practiceArrangement.id);
+  assert.equal(explicitRes.ok, true);
+  const badArr = resolvePracticeSelection("nuance-sample", "nonexistent-setting");
+  assert.equal(badArr.ok, false);
+  if (!badArr.ok) assert.equal(badArr.reason, "invalid-arrangement");
+  const missingPiece = resolvePracticeSelection("havas");
+  assert.equal(missingPiece.ok, false);
+  if (!missingPiece.ok) assert.equal(missingPiece.reason, "piece-not-found");
+  assert.ok(validateArrangement({ ...practiceArrangement, title: { en: "", fa: "" }, bpm: 0 }).length >= 2);
 });
 
 test("validator accepts simultaneous chord tones in both hands and rejects incomplete/corrupt data", () => {
@@ -116,6 +136,28 @@ test("notation cursor shares onset coordinates with notes, with exactly four mea
   assert.deepEqual(beatStarts.map(scoreXAtBeat), [84, 137.75, 191.5, 245.25, 299, 514, 729, 944]);
   assert.equal(practiceStudy.measures, 4);
   assert.equal(scoreXAtBeat(totalBeats), 944);
+});
+
+test("ledger lines, waterfall labels, and loop overlay geometry handle lines, spaces, optional fingerings, and A-B ranges", () => {
+  assert.deepEqual(ledgerLineSteps(60, "treble"), [28]); // C4 ledger line
+  assert.deepEqual(ledgerLineSteps(62, "treble"), []); // D4 is a space below E4
+  assert.deepEqual(ledgerLineSteps(57, "treble"), [28, 26]); // A3 two ledger lines below treble
+  assert.deepEqual(ledgerLineSteps(81, "treble"), [40]); // A5 above treble
+  assert.deepEqual(ledgerLineSteps(60, "bass"), [28]); // C4 above bass
+  assert.deepEqual(ledgerLineSteps(48, "bass"), []); // C3 inside bass
+  assert.equal(staffYForPitch(64, "treble"), TREBLE_TOP_Y + 40);
+  assert.equal(staffYForPitch(43, "bass"), BASS_TOP_Y + 40);
+
+  assert.deepEqual(waterfallNoteLabel({ hand: "right", fingering: 5 }), { handTag: "R", fingerText: "5", compact: "R5" });
+  assert.deepEqual(waterfallNoteLabel({ hand: "left" }), { handTag: "L", fingerText: null, compact: "L" });
+  assert.equal(waterfallNoteLabel({ hand: "right" }).compact.includes("undefined"), false);
+
+  assert.equal(loopOverlayGeometry(null, 0), null);
+  const geo = loopOverlayGeometry({ a: 0.5, b: 1.5 }, 0.5)!;
+  assert.equal(geo.staffLeft, scoreXAtBeat(0.5));
+  assert.equal(geo.staffRight, scoreXAtBeat(1.5));
+  assert.equal(geo.waterfallHeight, "58px");
+  assert.equal(geo.waterfallTop, "calc(78% - 58px)");
 });
 
 test("waterfall pitch columns and keyboard use the same note centers; vertical distance and length follow beats", () => {
