@@ -1,4 +1,4 @@
-# NUANCE
+﻿# NUANCE
 
 NUANCE is a bilingual Persian/English piano-score discovery project with URL-backed catalog filters, persistent favorites, and an original interactive practice study. It uses Next.js 16, React 19 and TypeScript. The discovery baseline's 32 catalog entries are retained; one additional, explicitly authored NUANCE exercise brings the catalog to 33. That sample is not presented as a published composition or credited to a real-world composer.
 
@@ -45,4 +45,3 @@ The practice room presents a four-measure authored study using one event collect
 ## Service limitations
 
 Authentication, payments, complete score/PDF delivery, support submission, and score-request submission are not connected. Scores other than the original practice study continue to show illustrative preview material rather than complete, verified notation or source recordings. Set `NEXT_PUBLIC_SITE_URL` to the canonical origin when preparing a deployment; without it, canonical URLs and sitemap entries are omitted. This task makes no production deployment.
-
